@@ -9,7 +9,11 @@
 #include "test_erasure.hpp"
 
 #include <boost/core/lightweight_test.hpp>
+#include <boost/mpl/vector/vector10.hpp>
+#include <boost/poly_collection/any_collection.hpp>
+#include <boost/type_erasure/builtin.hpp>
 #include <iterator>
+#include <stdexcept>
 #include "any_types.hpp"
 #include "base_types.hpp"
 #include "function_types.hpp"
@@ -17,6 +21,75 @@
 #include "test_utilities.hpp"
 
 using namespace test_utilities;
+
+namespace{
+
+struct throwing_move_assign
+{
+  int   v;
+  bool* armed;
+
+  throwing_move_assign(int n,bool* a)noexcept:v{n},armed{a}{}
+  throwing_move_assign(const throwing_move_assign& x)noexcept:
+    v{x.v},armed{x.armed}{}
+  throwing_move_assign(throwing_move_assign&& x)noexcept:
+    v{x.v},armed{x.armed}{}
+
+  throwing_move_assign& operator=(const throwing_move_assign& x)
+  {
+    if(armed&&*armed)throw std::runtime_error{"assign"};
+    v=x.v;
+    armed=x.armed;
+    return *this;
+  }
+
+  throwing_move_assign& operator=(throwing_move_assign&& x)
+  {
+    if(armed&&*armed)throw std::runtime_error{"move assign"};
+    v=x.v;
+    armed=x.armed;
+    return *this;
+  }
+};
+
+void test_split_segment_throwing_erase()
+{
+  /* single-element erase must not desynchronize index and store when
+   * element move-assignment throws.
+   */
+
+  using concept_=boost::mpl::vector2<
+    boost::type_erasure::destructible<>,
+    boost::type_erasure::copy_constructible<>
+  >;
+  using collection=boost::poly_collection::any_collection<concept_>;
+
+  bool       armed=false;
+  collection c;
+  c.reserve<throwing_move_assign>(3);
+  c.emplace<throwing_move_assign>(1,&armed);
+  c.emplace<throwing_move_assign>(2,&armed);
+
+  armed=true;
+  for(int k=0;k<3;++k){
+    bool threw=false;
+    try{
+      c.erase(c.begin<throwing_move_assign>());
+    }
+    catch(const std::runtime_error&){
+      threw=true;
+    }
+    BOOST_TEST(threw);
+  }
+  armed=false;
+
+  BOOST_TEST(c.size()==2);
+  BOOST_TEST(std::distance(c.begin(),c.end())==2);
+  c.clear();
+  BOOST_TEST(c.empty());
+}
+
+} /* anonymous namespace */
 
 template<typename Type,typename PolyCollection>
 void test_local_erase(const PolyCollection& p2)
@@ -186,4 +259,6 @@ void test_erasure()
     variant_types::unordered_collection,auto_increment,
     variant_types::t1,variant_types::t2,variant_types::t3,
     variant_types::t4,variant_types::t5>();
+
+  test_split_segment_throwing_erase();
 }

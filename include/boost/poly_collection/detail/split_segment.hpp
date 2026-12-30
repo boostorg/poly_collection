@@ -33,9 +33,9 @@ namespace detail{
  *
  * Requires:
  *   - [const_]base_iterator is constructible from value_type*.
- *   - value_type is copy constructible.
- *   - StorageModel::make_value_type(x) returns a value_type created from a reference
- *     to the concrete type.
+ *   - value_type is copy constructible without throwing.
+ *   - StorageModel::make_value_type(x) returns a value_type created from a
+ *     reference to the concrete type without throwing.
  *
  * Conversion from base_iterator to local_iterator<Concrete> requires accesing
  * value_type internal info, so the end() base_iterator has to be made to point
@@ -246,8 +246,9 @@ public:
 
   range nv_erase(const_iterator p)
   {
+    auto it=s.erase(iterator_from(p));
     pop_index_entry();
-    return range_from(s.erase(iterator_from(p)));
+    return range_from(it);
   }
     
   virtual range erase(const_base_iterator first,const_base_iterator last)
@@ -315,6 +316,7 @@ private:
     i{{},typename index::allocator_type{al}}
   {
     s.reserve(1); /* --> s.data()!=nullptr */
+    i.reserve(s.capacity()+1);
     build_index();
   }
 
@@ -322,6 +324,7 @@ private:
     s{std::move(s_)},i{{},typename index::allocator_type{s.get_allocator()}}
   {
     s.reserve(1); /* --> s.data()!=nullptr */
+    i.reserve(s.capacity()+1);
     build_index();
   }
 
